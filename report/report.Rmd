@@ -1,0 +1,352 @@
+---
+title: Gaussian Mixtures and Hierarchical Clustering
+author:
+  - name: Jackson Mitchell
+    affiliation: Guelph
+address:
+  - code: Guelph
+    organization: University of Guelph
+    city: Guelph
+    state: Ontario
+    country: Canada
+journal: "STAT*6821"
+date: "`r Sys.Date()`"
+classoption: preprint, 3p, authoryear
+linenumbers: false
+numbersections: true
+bibliography: references.bib
+output:
+  rticles::elsevier_article:
+    keep_tex: false
+abstract: |
+  Clustering the marginal distribution of each variable is a simple first look at data, but it can miss groups that are only separated when the variables are viewed together. This paper uses a simulation with two normal groups in two variables to study when clustering the variables jointly matters, and which clustering methods can use the joint structure. Four hierarchical linkages, k-means and Gaussian mixtures with three covariance structures are compared across four cases calibrated to the same best possible error rate. When the second variable adds separation, marginal clustering often finds no groups at all, and the methods whose assumption matches the group shapes recover them best jointly. With the number of groups given, a Gaussian mixture with its structure chosen by BIC was within 0.02 of the best method in every setting.
+header-includes:
+  - \linespread{1.3}
+  - \newcommand{\R}{{\textsf{R}}}
+  - \usepackage{graphics,color,graphicx}
+  - \usepackage{url}
+  - \usepackage{tabularx}
+  - \usepackage{cancel}
+  - \usepackage{float}
+  - \usepackage{booktabs}
+  - \usepackage{amsmath,amssymb,bm}
+  - \definecolor{shadecolor}{RGB}{225, 225, 225}
+  - \setlength{\intextsep}{8pt plus 2pt minus 2pt}
+  - \setlength{\bibsep}{2pt}
+  - \makeatletter
+  - \renewcommand\subsection{\@startsection{subsection}{2}{\z@}{12\p@ \@plus 6\p@ \@minus 3\p@}{3\p@ \@plus 6\p@ \@minus 3\p@}{\normalfont\normalsize\bfseries}}
+  - \def\cortext[#1]#2{}
+  - \makeatother
+---
+
+```{r setup-options, include = FALSE}
+# Figures and tables are placed where they are referenced ("H" needs the
+# float package, loaded in the header)
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
+                      fig.align = "center", fig.pos = "H")
+
+# Paper names for the four cases (the results files use the original names)
+case_labels <- c("Spherical"        = "Uncorrelated",
+                 "Along the line"   = "Shift with correlation",
+                 "Against the tilt" = "Shift against correlation",
+                 "Different tilts"  = "Opposite correlations")
+```
+
+# Introduction
+
+Clustering is a method for grouping observations in data when the group labels are unknown. Distance-based methods, such as agglomerative hierarchical clustering and k-means, group observations that are close in Euclidean distance and make no distributional assumptions [@johnson2007, Chapter 12]. Model-based clustering instead assumes that each group follows its own probability distribution, most often a multivariate normal, so that the data as a whole follow a finite mixture of these distributions [@fraley2002]. Each observation is assigned to the group it most likely came from. In a Gaussian mixture, the covariance matrix of each component determines the volume, shape and orientation of its cluster, and constraints on these matrices give a family of models with different cluster shapes. Euclidean distance does not have this flexibility, so k-means and Ward's method tend to find round clusters.
+
+With more than one variable, clustering can be applied to the marginal distribution of each variable instead of the joint distribution. Marginal clustering is straightforward, but it ignores the dependence between the variables. Two groups can overlap heavily in every marginal distribution and still be well separated in the joint distribution. On the other hand, a variable that adds no separation between the groups only increases the number of parameters in joint clustering. @raftery2006 formalized this distinction for model-based clustering. A variable adds no information about the groups when its conditional distribution given the other variables is the same in every group, so dropping it leaves the posterior group probabilities unchanged.
+
+This paper studies when joint clustering recovers groups that marginal clustering misses, and which clustering methods can make use of the joint structure. For two normal groups with a common covariance matrix, the squared Mahalanobis distance between the groups splits into the separation in the marginal distribution of one variable and the separation in the conditional distribution of the other. A simulation study then compares four hierarchical linkages, k-means and Gaussian mixtures with three covariance structures, across four cases that differ in the correlation structure of the groups and in the direction of the mean difference. Each case is calibrated to the same set of best possible error rates, so the cases differ only in the shape of the groups and in how the separation is divided between the variables. The Bayesian information criterion is used to determine whether the groups can be detected marginally and jointly.
+
+Section 2 describes the clustering methods, the separation split, and the criteria used to choose the number of groups and to measure recovery. Section 3 presents the simulation design and results, and Section 4 discusses the findings and their limitations.
+
+# Methods
+
+## Hierarchical clustering {#sec:distance}
+
+Agglomerative hierarchical clustering does not assume a probability model [@johnson2007, Chapter 12]. It starts with each of the $n$ observations in its own cluster, with Euclidean distances $d_{ik} = \lVert \mathbf{x}_i - \mathbf{x}_k \rVert$ between them. At each step the two closest clusters $U$ and $V$ are merged into a new cluster $(UV)$, and the distance from $(UV)$ to every other cluster $W$ is updated. This is repeated $n - 1$ times until all observations are in one cluster, and the resulting tree, or dendrogram, is cut to obtain $G$ clusters. The linkage methods differ in how the updated distance is defined,
+\begin{align*}
+d_{(UV)W} &= \min\{d_{UW},\, d_{VW}\} & &\text{(single linkage)}, \\
+d_{(UV)W} &= \max\{d_{UW},\, d_{VW}\} & &\text{(complete linkage)}, \\
+d_{(UV)W} &= \frac{1}{N_{(UV)} N_W} \sum_{i \in (UV)} \sum_{k \in W} d_{ik} & &\text{(average linkage)},
+\end{align*}
+where $N_{(UV)}$ and $N_W$ are the numbers of observations in the two clusters. Ward's method instead merges the pair of clusters that gives the smallest increase in the total within-cluster sum of squares,
+$$
+\frac{N_U N_V}{N_U + N_V} \lVert \bar{\mathbf{x}}_U - \bar{\mathbf{x}}_V \rVert^2,
+$$
+so it joins clusters whose means are close, with a preference for small clusters. It is fitted with `hclust(method = "ward.D2")`. Single linkage only requires a cluster to be connected, so it tends to chain through regions where groups meet. Complete linkage, average linkage and Ward's method instead favour compact clusters.
+
+## k-means clustering {#sec:kmeans}
+
+k-means is a non-hierarchical method that fixes the number of clusters $G$ in advance [@johnson2007, Chapter 12]. Like Ward's method, it clusters by the within-cluster sum of squares, and it chooses $G$ cluster centres to minimize
+\begin{equation}
+W = \sum_{g=1}^G \sum_{i \in C_g} \lVert \mathbf{x}_i - \bar{\mathbf{x}}_g \rVert^2,
+\label{eq:kmeans}
+\end{equation}
+where $C_g$ is the set of observations in cluster $g$ and $\bar{\mathbf{x}}_g$ is the group mean. Each observation is assigned to its nearest centre, so the clusters are separated by straight lines halfway between the centres. The algorithm only finds a local minimum, so it is run from 25 random starts and the solution with the smallest $W$ is kept. Because Euclidean distance treats every direction the same, k-means, like Ward's method, favours round clusters, an assumption that fails when the groups are elongated or tilted.
+
+## Finite Gaussian mixture model {#sec:gmm}
+
+Finite mixture models make the shape of a cluster an explicit part of the model, by giving each group its own probability distribution [@fraley2002]. In a Gaussian mixture with $G$ components, an observation $\mathbf{x}_i \in \mathbb{R}^p$ from group $g$ follows
+\begin{equation}
+\mathbf{x}_i \mid (Z_{ig} = 1) \sim N_p(\bm{\mu}_g, \bm{\Sigma}_g), \qquad g = 1, \ldots, G,
+\label{eq:component}
+\end{equation}
+where $Z_{ig}$ is the unobserved indicator of membership in group $g$ and $P(Z_{ig} = 1) = \pi_g$. The density of $\mathbf{x}_i$ is then
+\begin{equation}
+f(\mathbf{x}_i; \bm{\Theta}) = \sum_{g=1}^{G} \pi_g\, \phi_p(\mathbf{x}_i; \bm{\mu}_g, \bm{\Sigma}_g),
+\label{eq:mixture}
+\end{equation}
+where $\phi_p$ is the $p$-variate normal density and $\bm{\Theta} = \{\pi_g, \bm{\mu}_g, \bm{\Sigma}_g\}_{g=1}^G$. Once the parameters are estimated, the posterior probability that observation $i$ belongs to group $g$ is
+\begin{equation}
+\hat\tau_{ig} = \frac{\hat\pi_g\, \phi_p(\mathbf{x}_i; \hat{\bm{\mu}}_g, \hat{\bm{\Sigma}}_g)}{\sum_{h=1}^G \hat\pi_h\, \phi_p(\mathbf{x}_i; \hat{\bm{\mu}}_h, \hat{\bm{\Sigma}}_h)},
+\label{eq:posterior}
+\end{equation}
+and each observation is assigned to the group with the largest $\hat\tau_{ig}$. This is the Bayes allocation rule from discriminant analysis, with estimated rather than known parameters.
+
+The parameters are estimated by maximizing the log-likelihood
+\begin{equation}
+\ell(\bm{\Theta}) = \sum_{i=1}^n \log \left\{ \sum_{g=1}^G \pi_g\, \phi_p(\mathbf{x}_i; \bm{\mu}_g, \bm{\Sigma}_g) \right\}
+\label{eq:loglik}
+\end{equation}
+with the EM algorithm, which treats the labels $Z_{ig}$ as missing data [@fraley2002]. The E-step replaces each $Z_{ig}$ by its posterior probability (\ref{eq:posterior}) under the current estimates, and the M-step updates $\pi_g$, $\bm\mu_g$ and $\bm\Sigma_g$ as weighted versions of the usual estimates. The mixture models in the study are fitted with the `mclust` package [@scrucca2016], which starts EM from a model-based hierarchical clustering.
+
+## Covariance structures {#sec:cov}
+
+Where k-means assumes every cluster is round, a mixture lets the covariance matrix $\bm{\Sigma}_g$ set the shape of each cluster, and mixture models differ in how much freedom $\bm{\Sigma}_g$ is given. Each covariance matrix can be decomposed as
+\begin{equation}
+\bm{\Sigma}_g = \lambda_g \mathbf{D}_g \mathbf{A}_g \mathbf{D}_g^\top,
+\label{eq:decomp}
+\end{equation}
+where $\lambda_g$ controls the volume of cluster $g$, the diagonal matrix $\mathbf{A}_g$ its shape and the orthogonal matrix $\mathbf{D}_g$ of eigenvectors its orientation [@fraley2002]. A model is named by three letters for volume, shape and orientation, in that order. E means the quantity is equal across groups, V means it may vary between groups, and I means the identity, a round cluster with no orientation.
+
+The three models used here range from the most restrictive to the most flexible. EII sets $\bm\Sigma_g = \lambda \mathbf{I}$, so every cluster is round and of the same size. This is the assumption of k-means, which can be viewed as a hard-assignment version of the EII mixture with equal proportions. EEE gives every cluster the same covariance matrix $\bm\Sigma$, so the clusters share one elliptical shape and tilt and are separated by linear boundaries, as in linear discriminant analysis. VVV lets each cluster have its own $\bm\Sigma_g$, and so its own size, shape and tilt, which gives the quadratic boundaries of quadratic discriminant analysis. Comparing the three isolates the effect of the covariance assumption.
+
+## Marginal versus joint clustering {#sec:margjoint}
+
+Consider $p = 2$ variables, $\mathbf{x} = (x_1, x_2)^\top$. Writing the density of group $g$ as $f_g(x_1)\, f_g(x_2 \mid x_1)$, the posterior probability (\ref{eq:posterior}) becomes
+\begin{equation}
+\tau_{g}(\mathbf{x}) = \frac{\pi_g\, f_g(x_1)\, f_g(x_2 \mid x_1)}{\sum_{h} \pi_h\, f_h(x_1)\, f_h(x_2 \mid x_1)}.
+\label{eq:split}
+\end{equation}
+If $f_g(x_2 \mid x_1)$ is the same in every group, it cancels, and marginal clustering of $x_1$ gives the same clustering as joint clustering [@raftery2006]. For normal groups this happens when the groups share the regression of $x_2$ on $x_1$, with the same line and the same residual variance [@johnson2007, Result 4.6]. When the groups share a covariance matrix with unit variances and correlation $\rho$, the separation between them is the Mahalanobis distance $\Delta$ between their means, which gives the best possible error rate $\Phi(-\Delta/2)$ for equal groups [@johnson2007, Chapter 11]. Expanding $\Delta^2 = \bm\delta^\top \bm\Sigma^{-1} \bm\delta$ with $\bm\delta = \bm\mu_2 - \bm\mu_1$ gives
+\begin{equation}
+\Delta^2 = \delta_1^2 + \frac{(\delta_2 - \rho\,\delta_1)^2}{1 - \rho^2}.
+\label{eq:deltasplit}
+\end{equation}
+The first term is the separation in the marginal distribution of $x_1$, and the second is what $x_2$ adds given $x_1$. The second term is zero when the means shift with the correlation ($\delta_2 = \rho\,\delta_1$) and large when they shift against it. A derivation for a general covariance matrix is given in Appendix \ref{sec:derivation}.
+
+## Selecting $G$ {#sec:choose}
+
+In the main comparison every method is given the true number of groups. In practice $G$ is unknown and has to be chosen from the data. For the mixture model this is done by fitting a range of values of $G$ and comparing the fits with the Bayesian information criterion [@fraley2002],
+\begin{equation}
+\text{BIC} = 2\,\ell(\hat{\bm{\Theta}}) - m \log n,
+\label{eq:bic}
+\end{equation}
+where $m$ is the number of free parameters, and the model with the largest BIC is selected. An extra group is only chosen when the gain in log-likelihood outweighs the penalty, and because $G = 1$ is allowed, BIC can also conclude that a set of variables shows no groups at all. Comparing BIC across covariance structures as well gives the BIC-chosen mixture used in the results. The distance-based methods do not have a likelihood, so they need a different rule, such as the average silhouette width [@rousseeuw1987]. The silhouette is only defined for $G \ge 2$, so it cannot conclude that a set of variables shows no groups. For this reason only BIC is used to check whether a set of variables shows any groups.
+
+## Evaluating cluster recovery {#sec:eval}
+
+Agreement between the clusters and the true groups is measured with the adjusted Rand index [@hubert1985]. The Rand index (RI) is the proportion of pairs of observations that two partitions treat the same way, together in both or apart in both, and the ARI corrects it for chance,
+\begin{equation}
+\text{ARI} = \frac{\text{RI} - E(\text{RI})}{\max(\text{RI}) - E(\text{RI})},
+\label{eq:ari}
+\end{equation}
+so that it equals 1 for perfect recovery and has expected value 0 for a random partition. As a reference, each data set is also classified by the Bayes rule with the true parameters, which gives the best possible ARI for that data set. For marginal clustering, the reference uses the true marginal distribution of each group, so it is the best possible from that marginal distribution.
+
+# Results
+
+## Simulation setup {#sec:setup}
+
+The simulation compares the methods of Section 2. Data were generated as
+$$
+\begin{pmatrix} x_1 \\ x_2 \end{pmatrix} \sim N_2(\bm\mu_g, \bm\Sigma_g), \qquad
+\bm\Sigma_g = \begin{pmatrix} 1 & \rho_g \\ \rho_g & 1 \end{pmatrix}, \qquad
+\bm\mu_1 = -\bm\mu_2 ,
+$$
+so both groups differ only in their correlations and means. Because the data come from a Gaussian mixture, the mixture model is correctly specified, which is a favourable setting for it (Section 4). Four cases vary the correlations and the direction of the mean shift $\bm\delta = \bm\mu_2 - \bm\mu_1$. These set the cluster shape a method has to fit and how much of the separation is visible in the marginal distribution of $x_1$. One data set from each case is shown in Figure \ref{fig:design}.
+
+In the uncorrelated case the groups are round (EII), the shape that k-means assumes, and the means shift equally in both variables. In the next two cases the groups share a tilted covariance matrix with $\rho = 0.7$ (EEE) and differ only in the direction of the shift. When the means shift with the correlation, both groups lie on the same regression line, so by (\ref{eq:deltasplit}) $x_2$ adds no separation beyond $x_1$. This case is the control. When the means shift against the correlation, the regression lines are parallel and far apart, so the groups overlap heavily in each variable but are separated jointly. In the last case the groups have opposite correlations. They have the same size and shape but different orientations, and of the three mixtures only VVV can describe them.
+
+```{r design, out.width = "90%", fig.pos = "H", fig.cap = "One simulated data set ($n = 500$, equal groups) for each case (columns), at the largest (0.1\\%) and smallest (10\\%) separation. Column titles give the simplest of the three covariance structures that contains the true model, the correlation $\\rho$ in each group and the direction of the mean shift $\\bm\\delta$. The lines are the true regressions of $x_2$ on $x_1$ in group 1 (solid) and group 2 (dashed)."}
+knitr::include_graphics("../figures/paper/mj_design.pdf")
+```
+
+The distance between the means was set so that the best possible error rate using both variables was 0.1%, 1%, 5% or 10%, from groups that do not overlap to groups that overlap heavily. The means are given in Appendix \ref{sec:means}. Each case and separation level was crossed with two sample sizes and two sets of group sizes, as listed in Table \ref{tab:design}.
+
+```{r design-table, fig.pos = "H"}
+design_tab <- data.frame(
+  Factor = c("Case", "Separation", "Sample and group sizes", "Clustering",
+             "Methods, given $G = 2$", "Selecting $G$"),
+  Levels = c("Uncorrelated, shift with or against correlation, opposite correlations",
+             "Best possible error rate of 0.1\\%, 1\\%, 5\\% or 10\\% using both variables",
+             "$n = 200$ or 500, with 50/50 or 80/20 groups",
+             "Marginal ($x_1$), joint ($x_1$ and $x_2$)",
+             "Single, complete, average, Ward, k-means, mixtures EII, EEE, VVV, BIC",
+             "BIC-chosen mixture with $G = 1, \\ldots, 4$")
+)
+knitr::kable(design_tab, format = "latex", booktabs = TRUE, escape = FALSE,
+             position = "H", col.names = c("Factor", "Levels"),
+             linesep = "",
+             caption = "\\label{tab:design}Simulation design. Every combination of case, separation, sample size and group sizes gives 64 settings, each with 250 simulated data sets.") |>
+  # Let the second column wrap to the page width
+  sub(pattern = "\\begin{tabular}[t]{ll}", replacement = "\\begin{tabularx}{\\textwidth}{lX}",
+      fixed = TRUE) |>
+  sub(pattern = "\\end{tabular}", replacement = "\\end{tabularx}", fixed = TRUE) |>
+  knitr::asis_output()
+```
+
+The Monte Carlo standard error of each mean ARI was at most about 0.03. All analyses were carried out in \R\ 4.6.0.
+
+## Comparing the methods {#sec:results}
+
+Figure \ref{fig:methodsjoint} gives the mean ARI of every method using both variables, with equal groups and $n = 500$. The two reference rows at the bottom are the BIC-chosen mixture fitted to the marginal distribution of $x_1$ and the best possible ARI using both variables. A method makes use of the second variable when it beats the first reference row, and uses it fully when it matches the second. The results for $n = 200$ were similar and are not shown.
+
+```{r methodsjoint, out.width = "100%", fig.pos = "tbp", fig.cap = "Mean ARI of each method using both variables, by case and separation level. The reference rows give the BIC-chosen mixture on the marginal distribution of $x_1$ and the best possible ARI using both variables. $n = 500$, equal groups."}
+knitr::include_graphics("../figures/paper/mj_methods_joint.pdf")
+```
+
+When the groups are well separated (0.1%), k-means, Ward's method and the mixtures recover them in every case. The differences appear once the groups overlap, and here a method comes close to the best possible ARI only when its shape assumption matches the groups. With round groups, k-means and the EII, EEE and BIC-chosen mixtures attain it at every level and clearly beat marginal clustering of $x_1$ (0.81 compared with 0.56 at 5%). The VVV mixture also contains the true structure, but it falls slightly short at 10% (0.59 compared with 0.64), likely because it estimates more parameters than needed. Complete and average linkage fall behind as the overlap grows. Single linkage does poorly in every case, even at 0.1%, likely due to its tendency to chain between groups.
+
+In the control case the groups are tilted, but $x_2$ adds no separation. The methods that assume round clusters lose a little here (k-means 0.78 and Ward's method 0.70 at 5%, best possible 0.81), and no method does better than the marginal mixture on $x_1$, which already reaches the best possible.
+
+When the means shift against the correlation, the round methods break. They still recover well-separated groups, but at 5% k-means, Ward's method and the EII mixture reach only 0.01 to 0.10, well below the 0.21 from marginal clustering of $x_1$. A method with the wrong shape can do worse with joint clustering than a mixture does with marginal clustering. Only the mixtures that allow a tilt (EEE, VVV) gain from $x_2$, reaching about 0.60 at 5%. This is well short of the best possible 0.81, even for EEE which is the true structure. The reason is left open, but one possibility is the starting values, since EM can converge to a local maximum and `mclust` starts it from a hierarchical clustering of these heavily overlapping groups.
+
+With opposite correlations, only the VVV and BIC-chosen mixtures reach the best possible ARI at every level. The EII and EEE mixtures force both groups to share an orientation and do no better than k-means or Ward's method. All of these beat marginal clustering of $x_1$ (0.46), so a wrong shape still gains from $x_2$ here.
+
+Table \ref{tab:unequal} repeats the comparison at 5% with unequal groups (80/20). The mixtures estimate the proportions $\pi_g$, while k-means has no such parameter. With round groups, k-means falls from 0.81 to 0.72, while the EII mixture, which makes the same shape assumption, stays at the best possible 0.83. The same happens in the control case, where k-means falls from 0.78 to 0.66. When the means shift against the correlation, a matching shape is not enough, and the EEE mixture falls from 0.57 to 0.34. With opposite correlations, unequal groups instead help k-means and Ward's method. With unequal groups, the VVV and BIC-chosen mixtures stay within 0.10 of the best possible ARI in every case.
+
+```{r unequal-table}
+r5 <- readRDS("../results/marginal_joint.rds")
+r5 <- subset(r5, n == 500 & input == "Joint" & separation == "5%")
+r5 <- subset(r5, method %in% c("Ward", "k-means", "Mclust EII", "Mclust EEE",
+                               "Mclust VVV", "Mclust BIC", "Oracle"))
+unequal <- tapply(r5$ari, list(r5$method, r5$case, r5$small), mean)
+mc_se   <- tapply(r5$ari, list(r5$method, r5$case, r5$small),
+                  function(a) sd(a) / sqrt(length(a)))
+
+rows <- c("Ward", "k-means", "Mclust EII", "Mclust EEE", "Mclust VVV",
+          "Mclust BIC", "Oracle")
+row_labels <- c("Ward", "k-means", "Mixture EII", "Mixture EEE", "Mixture VVV",
+                "Mixture (BIC)", "Best possible")
+
+# One column of the table: bold every method within one Monte Carlo
+# standard error of the best method (the best possible row is not a method)
+table_column <- function(ca, small) {
+  m  <- unequal[rows, ca, small]
+  se <- mc_se[rows, ca, small]
+  is_method <- rows != "Oracle"
+  best <- which.max(ifelse(is_method, m, -Inf))
+  out  <- sprintf("%.2f", m)
+  bold <- is_method & m >= m[best] - se[best]
+  out[bold] <- paste0("\\textbf{", out[bold], "}")
+  out
+}
+
+unequal_tab <- data.frame(Method = row_labels)
+for (ca in names(case_labels)) {
+  unequal_tab[[paste(ca, "equal")]]   <- table_column(ca, "0.5")
+  unequal_tab[[paste(ca, "unequal")]] <- table_column(ca, "0.2")
+}
+tab <- knitr::kable(unequal_tab, format = "latex", booktabs = TRUE,
+                    align = "lcccccccc", escape = FALSE, position = "tbp",
+                    col.names = c("Method", rep(c("50/50", "80/20"), 4)),
+                    caption = "\\label{tab:unequal}Mean ARI using both variables with equal (50/50) and unequal (80/20) groups, at 5\\% separation. $n = 500$. In each column, values in bold are within one Monte Carlo standard error of the best method.")
+# Group the column headings by case
+case_heads <- paste0("\\multicolumn{2}{c}{\\shortstack{",
+                     c("Uncorrelated", "Shift with\\\\correlation",
+                       "Shift against\\\\correlation", "Opposite\\\\correlations"),
+                     "}}", collapse = " & ")
+knitr::asis_output(sub("\\toprule",
+  paste0("\\toprule\n & ", case_heads, "\\\\\n",
+         "\\cmidrule(lr){2-3}\\cmidrule(lr){4-5}\\cmidrule(lr){6-7}\\cmidrule(lr){8-9}"),
+  tab, fixed = TRUE))
+```
+
+## Detecting the groups marginally and jointly {#sec:detect}
+
+The comparison above gives every method the true number of groups. In practice, marginal clustering must also decide from each marginal distribution whether there are any groups. Figure \ref{fig:detection} shows how often BIC, choosing $G$ from 1 to 4, finds the two groups from the marginal distribution of $x_1$ and from the joint distribution. Solid lines are for $n = 500$ and dashed lines for $n = 200$.
+
+```{r detection, out.width = "100%", fig.cap = "Percent of data sets in which BIC ($G = 1, \\ldots, 4$) selects two groups, from the marginal distribution of $x_1$ and from the joint distribution, by case and separation level. Equal groups."}
+knitr::include_graphics("../figures/paper/mj_detection.pdf")
+```
+
+With both variables and $n = 500$, BIC finds two groups in nearly every data set in three of the four cases. From the marginal distribution of $x_1$ it often does not. With round groups at 5% separation it finds them in 87% of data sets at $n = 500$ but only 47% at $n = 200$. When the means shift against the correlation, the marginal distribution of $x_1$ shows almost no sign of the groups. Even groups that do not overlap jointly (0.1%) are found in only half of the data sets at $n = 200$. At 1% they are found in 17% and 5% of data sets at $n = 500$ and 200, and from 5% onward almost never. The marginal distribution of $x_2$ does no better, so marginal clustering would conclude that there are no clusters. Joint clustering finds them every time at 0.1% and 1%. It is still the hardest case jointly, with detection falling to about 75% at 5%, and at 10% to 41% and 19% for $n = 500$ and 200, the same case in which the tilted mixtures fell short of the best possible ARI.
+
+The control case shows the other side. There marginal clustering of $x_1$ does at least as well as joint clustering, and at 10% and $n = 200$ it finds the groups more often than joint clustering. The ordering of the cases matches the share of $\Delta^2$ in (\ref{eq:deltasplit}) that $x_1$ can see, which is all of it in the control, half with round groups and only 15% when the means shift against the correlation. In the other three cases, the marginal distribution of $x_2$ gives nearly the same detection rates as that of $x_1$ (not shown).
+
+
+# Conclusion
+
+Joint clustering finds groups that marginal clustering misses only when the second variable adds separation. When the groups share the regression line of $x_2$ on $x_1$, the second variable adds no separation, and marginal clustering of $x_1$ does as well as joint clustering, or better in small samples. In the other three cases, joint clustering found the groups far more often once they overlapped. When the means shift against the correlation, BIC applied to either marginal distribution rarely found the two groups, even when they were clearly separated jointly, so marginal clustering would conclude that there are no clusters. This ordering of the cases follows the share of $\Delta^2$ that $x_1$ can see in the separation split of Section \ref{sec:margjoint}.
+
+How much joint clustering helps depends on whether the method can describe the shape of the groups. k-means and Ward's method, which favour round clusters, did well with round groups but failed when the means shifted against the correlation. There they did worse with joint clustering than a mixture did with marginal clustering. The EII and EEE mixtures also lost accuracy when the groups had different orientations, though they still did better than marginal clustering. This mirrors the choice between linear and quadratic discriminant analysis. A matching structure was not always enough. When the means shifted against the correlation, the EEE mixture contained the true structure but fell short of the best possible ARI, for reasons that remain open. In practice the group shapes are unknown. Given the number of groups, the BIC-chosen mixture was within 0.02 of the best method in all 64 settings, which makes it a sensible default for normal data like these.
+
+The study has several limitations. The data are normal, so the mixture model is correctly specified, and the distance-based methods may compare better when the groups are skewed or heavy-tailed. Only two variables and two groups were used, and the results may not carry over to higher dimensions or more groups. Marginal clustering was shown for $x_1$, although the marginal distribution of $x_2$ gave nearly the same detection rates except in the control case. EM was run only from the default starting values of `mclust`, so it is not known whether other starts would close the gap for EEE when the means shift against the correlation. Finally, $G$ was chosen only for the mixture, and the distance-based methods were always given the true number of groups.
+
+# Use of generative AI {-}
+
+Generative AI (Claude, Anthropic) was used as a coding and writing assistant in this project. It helped write and debug the simulation and plotting code in \R, check the numbers reported in the text against the saved simulation results, and draft and edit sections of this report. All code and text were reviewed and edited by the author.
+
+# References
+
+```{=latex}
+% Print the reference list here instead of at the end of the document,
+% without the class's own unnumbered "References" heading
+\begingroup
+\renewcommand{\section}[2]{}
+\bibliography{references}
+\endgroup
+\renewcommand{\bibliography}[1]{}
+```
+
+\clearpage
+
+# Appendix
+
+## Derivation of the separation split {#sec:derivation}
+
+Let the two groups share the covariance matrix
+$$
+\bm\Sigma = \begin{pmatrix} \sigma_{11} & \sigma_{12} \\ \sigma_{12} & \sigma_{22} \end{pmatrix},
+$$
+and let $\beta = \sigma_{12}/\sigma_{11}$ and $\sigma_{22\cdot1} = \sigma_{22} - \sigma_{12}^2/\sigma_{11}$ be the slope and residual variance of the regression of $x_2$ on $x_1$. Multiplying out shows that $\bm\Sigma$ factors as
+$$
+\bm\Sigma = \mathbf{L}\mathbf{D}\mathbf{L}^\top, \qquad
+\mathbf{L} = \begin{pmatrix} 1 & 0 \\ \beta & 1 \end{pmatrix}, \qquad
+\mathbf{D} = \begin{pmatrix} \sigma_{11} & 0 \\ 0 & \sigma_{22\cdot1} \end{pmatrix}.
+$$
+Since $\mathbf{L}^{-1}$ has $-\beta$ in place of $\beta$, the inverse is $\bm\Sigma^{-1} = (\mathbf{L}^{-1})^\top \mathbf{D}^{-1} \mathbf{L}^{-1}$, and
+$$
+\Delta^2 = \bm\delta^\top \bm\Sigma^{-1} \bm\delta = (\mathbf{L}^{-1}\bm\delta)^\top \mathbf{D}^{-1} (\mathbf{L}^{-1}\bm\delta), \qquad
+\mathbf{L}^{-1}\bm\delta = \begin{pmatrix} \delta_1 \\ \delta_2 - \beta\delta_1 \end{pmatrix}.
+$$
+Because $\mathbf{D}$ is diagonal, this gives
+$$
+\Delta^2 = \frac{\delta_1^2}{\sigma_{11}} + \frac{(\delta_2 - \beta\delta_1)^2}{\sigma_{22\cdot1}}.
+$$
+Both terms have a direct meaning. The first is the squared Mahalanobis distance between the groups using the marginal distribution of $x_1$. For the second, the regression line of $x_2$ on $x_1$ in group $g$ has intercept $\alpha_g = \mu_{g2} - \beta\mu_{g1}$, so $\delta_2 - \beta\delta_1 = \alpha_2 - \alpha_1$ is the vertical distance between the two parallel regression lines, measured in residual standard deviations. The joint separation is therefore the separation of the marginal distributions of $x_1$ plus the separation of the conditional distributions of $x_2$ given $x_1$, the same split as in (\ref{eq:split}). The second term is zero exactly when the groups share the regression line, which is when $f_g(x_2 \mid x_1)$ cancels from the posterior.
+
+With unit variances, $\beta = \rho$ and $\sigma_{22\cdot1} = 1 - \rho^2$, which gives (\ref{eq:deltasplit}). For equal groups, the best possible error rate using the marginal distribution of $x_1$ is $\Phi\{-|\delta_1|/(2\sqrt{\sigma_{11}})\}$, and $x_1$ sees the share $\delta_1^2/(\sigma_{11}\Delta^2)$ of the joint separation.
+
+## Group means {#sec:means}
+
+```{r means-table}
+means_tab <- data.frame(
+  Case = unname(case_labels),
+  m01  = c("(2.19, 2.19)", "(3.09, 2.16)", "(1.20, -1.20)", "(1.99, -1.99)"),
+  m1   = c("(1.65, 1.65)", "(2.33, 1.63)", "(0.90, -0.90)", "(1.47, -1.47)"),
+  m5   = c("(1.16, 1.16)", "(1.65, 1.15)", "(0.64, -0.64)", "(1.01, -1.01)"),
+  m10  = c("(0.91, 0.91)", "(1.28, 0.90)", "(0.50, -0.50)", "(0.75, -0.75)")
+)
+knitr::kable(means_tab, format = "latex", booktabs = TRUE, align = "lcccc", escape = FALSE,
+             position = "H",
+             col.names = c("Case", "0.1\\%", "1\\%", "5\\%", "10\\%"),
+             caption = "\\label{tab:means}The group 2 mean $\\bm\\mu_2$ at each separation level, with $\\bm\\mu_1 = -\\bm\\mu_2$. Column headings give the best possible error rate using both variables.")
+```
+
+## Code
+
+The code for the simulation, the figures and this report is available at \url{https://github.com/jacksonmitch/STAT-6821}. The README there lists the steps to reproduce every result.

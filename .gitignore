@@ -1,0 +1,66 @@
+.Rhistory
+.RData
+.Rproj.user/
+
+# course notes (instructor material, kept local)
+docs/
+
+# old slide decks and papers used as references (kept local)
+reference/
+
+# LaTeX build files from slides
+slides/*.log
+slides/*.aux
+slides/*.nav
+slides/*.snm
+slides/*.toc
+slides/*.out
+slides/*.vrb
+
+# Claude Code files
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+.positai
+
+# Manim caches (regenerated on every render; the final mp4 is kept)
+animations/media/texts/
+animations/media/videos/*/*/partial_movie_files/
+__pycache__/
+
+# LaTeX build files from the report
+report/*.spl
+report/*.log
+report/*.tex
+
+# Reference PDFs and the report template (kept local)
+Finite_Mixture_Models_2000_McLachlan.pdf
+dean2006.pdf
+STAT_4600_Final_Report*.pdf
+stat_6920.pdf
+Report_template.*
+
+# Presentation material (kept local, not part of the report repository)
+slides/
+figures/slides/
+animations/
+sim/01_marginal_vs_joint.R
+sim/02_factorial.R
+sim/03_choosing_k.R
+R/choose_k_settings.R
+R/factorial_settings.R
+R/running_example.R
+results/factorial*.rds
+results/choosing_k.rds
+results/marginal_vs_joint*.rds
+plots/fig_choose_*.R
+plots/fig_choosing_k.R
+plots/fig_classification_vs_clustering.R
+plots/fig_covariance_structures.R
+plots/fig_factorial_*.R
+plots/fig_gmm_hills.R
+plots/fig_kmeans_steps.R
+plots/fig_linkage_*.R
+plots/fig_mixture_3d.R
+plots/fig_round_clusters.R
+plots/fig_ward_merges.R
